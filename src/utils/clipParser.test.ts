@@ -6,6 +6,13 @@ import {
   formatFullClipboardText,
   DEFAULT_CLIPS,
 } from './clipParser';
+import {
+  AUTHORIZED_EMAIL,
+  isAuthorizedUserEmail,
+  getNextSequentialIndex,
+  getPrevSequentialIndex,
+  findFirstPendingClipIndex,
+} from './sequentialQueue';
 
 test('parseClipsInput parses JSON array of clips with 5 hashtags', () => {
   const jsonInput = JSON.stringify([
@@ -61,4 +68,24 @@ test('formatFullClipboardText combines description and hashtags cleanly', () => 
   });
 
   assert.equal(text, '¡Qué clip tan brutal!\n\n#clips #humor #tiktok #fyp #viral');
+});
+
+test('isAuthorizedUserEmail strictly allows only chat.gpt.sandoval@gmail.com', () => {
+  assert.equal(isAuthorizedUserEmail(AUTHORIZED_EMAIL), true);
+  assert.equal(isAuthorizedUserEmail('CHAT.GPT.SANDOVAL@GMAIL.COM '), true);
+  assert.equal(isAuthorizedUserEmail('otro.usuario@gmail.com'), false);
+  assert.equal(isAuthorizedUserEmail(null), false);
+});
+
+test('sequential queue advances 71 -> 72 -> 73 and wraps cleanly', () => {
+  assert.equal(getNextSequentialIndex(0, 6), 1);
+  assert.equal(getNextSequentialIndex(1, 6), 2);
+  assert.equal(getNextSequentialIndex(5, 6), 0);
+  assert.equal(getPrevSequentialIndex(0, 6), 5);
+
+  const sample = [
+    { ...DEFAULT_CLIPS[0], copiedCount: 1 },
+    { ...DEFAULT_CLIPS[1], copiedCount: 0 },
+  ];
+  assert.equal(findFirstPendingClipIndex(sample), 1);
 });

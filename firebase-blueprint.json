@@ -1,0 +1,72 @@
+{
+  "entities": {
+    "Clip": {
+      "title": "Clip",
+      "description": "Un clip de TikTok con su número, título, descripción y 5 hashtags, sincronizado en la nube entre dispositivos.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID del propietario autenticado con Google",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "number": {
+          "type": "string",
+          "description": "Número del clip (ej. 71)",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "description": "Título completo del clip (ej. Clip 71 - Lávate tu calzón)",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Descripción completa lista para copiar a TikTok",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "Lista de hasta 10 hashtags del clip (por defecto 5)"
+        },
+        "copiedCount": {
+          "type": "number",
+          "description": "Contador de veces que se ha copiado la descripción"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación (serverTimestamp)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de última actualización (serverTimestamp)"
+        }
+      },
+      "required": [
+        "ownerId",
+        "number",
+        "title",
+        "description",
+        "hashtags",
+        "copiedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/clips/{clipId}": {
+      "schema": {
+        "$ref": "#/entities/Clip"
+      },
+      "description": "Colección de clips de TikTok sincronizados por usuario (ownerId == request.auth.uid)"
+    }
+  }
+}

@@ -1,0 +1,108 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Strictly restricted to the owner account chat.gpt.sandoval@gmail.com with verified email
+    function isSignedIn() {
+      return request.auth != null &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'chat.gpt.sandoval@gmail.com';
+    }
+
+    // 3. Entity Validation Blueprint: Clip
+    function isValidClip(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'number',
+        'title',
+        'description',
+        'hashtags',
+        'copiedCount',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'number',
+        'title',
+        'description',
+        'hashtags',
+        'copiedCount',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.ownerId is string &&
+      data.ownerId.size() >= 1 &&
+      data.ownerId.size() <= 128 &&
+      data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.ownerId == request.auth.uid &&
+      data.number is string &&
+      data.number.size() >= 1 &&
+      data.number.size() <= 32 &&
+      data.title is string &&
+      data.title.size() >= 1 &&
+      data.title.size() <= 200 &&
+      data.description is string &&
+      data.description.size() >= 1 &&
+      data.description.size() <= 4000 &&
+      data.hashtags is list &&
+      data.hashtags.size() >= 1 &&
+      data.hashtags.size() <= 10 &&
+      data.hashtags[0] is string &&
+      data.hashtags[0].size() >= 1 &&
+      data.hashtags[0].size() <= 100 &&
+      data.copiedCount is int &&
+      data.copiedCount >= 0 &&
+      data.copiedCount <= 1000000 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules: /clips/{clipId}
+    match /clips/{clipId} {
+      allow get: if isSignedIn() && isValidId(clipId) && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(clipId) &&
+        isValidClip(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(clipId) &&
+        isValidClip(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Increment or update copiedCount
+          incoming().diff(existing()).affectedKeys().hasOnly(['copiedCount', 'updatedAt']) ||
+          // Action 2: Edit clip content (number, title, description, hashtags, copiedCount)
+          incoming().diff(existing()).affectedKeys().hasOnly(['number', 'title', 'description', 'hashtags', 'copiedCount', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'hashtags', 'updatedAt'])
+        );
+
+      allow delete: if isSignedIn() && isValidId(clipId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}
