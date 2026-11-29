@@ -1,0 +1,6 @@
+{
+  "name": "ClipCopy TikTok — Gestor Rápido de Descripciones",
+  "description": "SPA Mobile-First optimizada para cliperos de TikTok: carga, filtra y copia descripciones con hashtags al instante desde tu smartphone.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
