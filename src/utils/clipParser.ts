@@ -1,67 +1,113 @@
+export interface ClipOption {
+  label: string;
+  description: string;
+  hashtags: string[];
+}
+
 export interface ClipItem {
   id: string;
   number: string;
   title: string;
   description: string;
   hashtags: string[];
+  options?: ClipOption[];
   copiedCount?: number;
   lastCopiedAt?: number;
 }
 
+export const SAMPLE_PASTE_TEXT = `==================================================
+CLIP 191 - ¡CAJA DE COLINOS CON ARAÑA! ("¿POR QUÉ MIENTES SI ACÁ NO HAY NADA?")
+==================================================
+
+Opción 1:
+¡Quiso sorprenderla en plena calle con una caja vacía de pasta dental diciendo que había una araña! 🕷️📦😅 Karolina la abrió al instante: "¿Por qué mientes si acá no hay nada?" 😂🔥
+
+#Karolina #CallePeru #HumorPeruano #ViralPeru #TikTokPeru
+
+Opción 2:
+Intentó meterle floro con una caja amarilla de colinos en plena repartición 🕷️📦🤣 ¡No se la dejaron pasar ni medio segundo! 💥✨
+
+#Karolina #Comedia #EnVivo #PeruViral #Peru`;
+
 export const DEFAULT_CLIPS: ClipItem[] = [
   {
-    id: 'clip-71',
-    number: '71',
-    title: 'Clip 71 - Lávate tu calzón',
-    description: '¡No puedo creer que dijo eso en pleno directo! 😂 La reacción del chat no tiene precio cuando empieza a hablar de tareas básicas de la casa.',
-    hashtags: ['#clips', '#humor', '#streamer', '#momentosdivertidos', '#fyp'],
-    copiedCount: 0,
-  },
-  {
-    id: 'clip-72',
-    number: '72',
-    title: 'Clip 72 - El susto del siglo en directo',
-    description: 'Casi rompe el micrófono del grito que pegó 😱 ¿Alguna vez te asustaron así mientras jugabas de madrugada? Miren hasta el final.',
-    hashtags: ['#gaming', '#susto', '#clipsdivertidos', '#twitchclips', '#parati'],
-    copiedCount: 0,
-  },
-  {
-    id: 'clip-73',
-    number: '73',
-    title: 'Clip 73 - Consejo millonario de madrugada',
-    description: 'A las 3 AM salen las verdades más duras 💡 Escuchen bien este consejo porque aplica para cualquiera que esté empezando a crear contenido hoy.',
-    hashtags: ['#motivacion', '#creadores', '#podcastclips', '#consejos', '#viral'],
-    copiedCount: 0,
-  },
-  {
-    id: 'clip-74',
-    number: '74',
-    title: 'Clip 74 - Debate intenso sobre comida callejera',
-    description: '¿Tacos de pastor o asada? 🌮 Se armó la discusión más seria de todo el stream y nadie quería dar su brazo a torcer.',
-    hashtags: ['#comida', '#debate', '#humorlatino', '#streamers', '#tiktokclips'],
-    copiedCount: 0,
-  },
-  {
-    id: 'clip-75',
-    number: '75',
-    title: 'Clip 75 - Karma instantáneo en partida clasificatoria',
-    description: 'Por festejar antes de tiempo le pasó lo peor que te puede pasar en el último segundo 💀 El silencio incómodo después lo dice todo.',
-    hashtags: ['#karma', '#fails', '#gamer', '#epicfail', '#fypシ'],
-    copiedCount: 0,
-  },
-  {
-    id: 'clip-76',
-    number: '76',
-    title: 'Clip 76 - Anécdota del primer trabajo',
-    description: 'Todos tuvimos un primer día desastroso pero esto supera cualquier historia 😂 ¿Cuál fue tu peor error en tu primer día de trabajo?',
-    hashtags: ['#anecdotas', '#storytime', '#risas', '#clipsespanol', '#parati'],
+    id: 'clip-191',
+    number: '191',
+    title: '¡CAJA DE COLINOS CON ARAÑA! ("¿POR QUÉ MIENTES SI ACÁ NO HAY NADA?")',
+    description:
+      '¡Quiso sorprenderla en plena calle con una caja vacía de pasta dental diciendo que había una araña! 🕷️📦😅 Karolina la abrió al instante: "¿Por qué mientes si acá no hay nada?" 😂🔥',
+    hashtags: ['#Karolina', '#CallePeru', '#HumorPeruano', '#ViralPeru', '#TikTokPeru'],
+    options: [
+      {
+        label: 'Opción 1',
+        description:
+          '¡Quiso sorprenderla en plena calle con una caja vacía de pasta dental diciendo que había una araña! 🕷️📦😅 Karolina la abrió al instante: "¿Por qué mientes si acá no hay nada?" 😂🔥',
+        hashtags: ['#Karolina', '#CallePeru', '#HumorPeruano', '#ViralPeru', '#TikTokPeru'],
+      },
+      {
+        label: 'Opción 2',
+        description:
+          'Intentó meterle floro con una caja amarilla de colinos en plena repartición 🕷️📦🤣 ¡No se la dejaron pasar ni medio segundo! 💥✨',
+        hashtags: ['#Karolina', '#Comedia', '#EnVivo', '#PeruViral', '#Peru'],
+      },
+    ],
     copiedCount: 0,
   },
 ];
 
-const DEFAULT_HASHTAGS = ['#clips', '#tiktok', '#viral', '#fyp', '#parati'];
+// Matches decorative separator lines like ====, ----, ____, ****, ────, ━━━━, ~~~~
+const SEPARATOR_LINE_RE = /^[\s=\-_*─━═~•·+|/\\#]{3,}$/;
 
-export function normalizeHashtags(tags: string[] | string | undefined, textToExtractFrom?: string): string[] {
+// Matches explicit CLIP header lines:
+// e.g. "CLIP 191 - Título", "**CLIP 191: Título**", "🎬 Clip #191 — Título", "CLIP 191"
+const CLIP_HEADER_RE =
+  /^(?:[\p{Emoji}\p{Extended_Pictographic}\s>*#•·\-–—|]*?)clip\s*#?\s*(\d+)(?:\s*[-–—:.)|]\s*(.*))?$/iu;
+
+// Matches standalone numbered clip header when not an "Opción N" line:
+// e.g. "191 - Título del clip" or "#191 - Título"
+const NUMBERED_HEADER_RE =
+  /^(?:[*#>\s]*?)#?(\d{1,5})\s*[-–—:|)]\s+(.+)$/u;
+
+// Matches option headers inside a clip:
+// e.g. "Opción 1:", "Opcion 2:", "**Opción 1:**", "Option 1 - Corta:", "🔹 Opción 2:"
+const OPTION_HEADER_RE =
+  /^(?:[\p{Emoji}\p{Extended_Pictographic}\s>*#•·\-–—|]*?)(?:opci[oó]n|option)\s*(\d+)?\s*(?:[-–—:|.]\s*(.*))?$/iu;
+
+// Matches a line that consists ONLY of hashtags (and spaces/commas)
+const HASHTAG_ONLY_LINE_RE = /^(?:#[\p{L}\p{N}_]+[\s,]*)+$/u;
+
+export function isDecorativeSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  // Don't treat a hashtag line like "#Peru #Viral" as a separator
+  if (/#[\p{L}\p{N}_]+/u.test(trimmed)) return false;
+  return SEPARATOR_LINE_RE.test(trimmed);
+}
+
+export function cleanDecorativeMarkdown(text: string): string {
+  return text
+    .replace(/^[=*_\-#─━═~>\s]+/, '')
+    .replace(/[=*_─━═~]+$/, '')
+    .replace(/\*\*/g, '')
+    .trim();
+}
+
+export function extractHashtagsFromText(text: string): string[] {
+  const matches = text.match(/#[\p{L}\p{N}_]+/gu);
+  if (!matches) return [];
+  const unique: string[] = [];
+  for (const tag of matches) {
+    if (!unique.includes(tag)) {
+      unique.push(tag);
+    }
+  }
+  return unique;
+}
+
+export function normalizeHashtags(
+  tags: string[] | string | undefined,
+  textToExtractFrom?: string
+): string[] {
   let extracted: string[] = [];
 
   if (Array.isArray(tags)) {
@@ -78,28 +124,15 @@ export function normalizeHashtags(tags: string[] | string | undefined, textToExt
   }
 
   if (extracted.length === 0 && textToExtractFrom) {
-    const matches = textToExtractFrom.match(/#[\p{L}\p{N}_]+/gu);
-    if (matches) {
-      extracted = matches;
-    }
+    extracted = extractHashtagsFromText(textToExtractFrom);
   }
 
-  // Deduplicate keeping order
   const unique: string[] = [];
   for (const tag of extracted) {
     if (!unique.includes(tag)) {
       unique.push(tag);
     }
   }
-
-  // Fill up to 5 hashtags if fewer than 5 so every clip card has 5 hashtags as requested
-  for (const fallback of DEFAULT_HASHTAGS) {
-    if (unique.length >= 5) break;
-    if (!unique.includes(fallback)) {
-      unique.push(fallback);
-    }
-  }
-
   return unique;
 }
 
@@ -108,22 +141,174 @@ export function extractClipNumber(title: string, fallbackIndex: number): string 
   return match ? match[1] : String(fallbackIndex);
 }
 
-export function formatFullClipboardText(clip: Pick<ClipItem, 'description' | 'hashtags'>): string {
-  const cleanDesc = clip.description.trim();
-  const tagsLine = clip.hashtags.join(' ').trim();
+export function stripLeadingClipNumber(title: string, clipNumber: string): string {
+  const cleaned = cleanDecorativeMarkdown(title);
+  const withoutPrefix = cleaned
+    .replace(new RegExp(`^clip\\s*#?\\s*${clipNumber}\\s*[-–—:.)|]*\\s*`, 'i'), '')
+    .replace(new RegExp(`^#?${clipNumber}\\s*[-–—:.)|]+\\s*`, 'i'), '')
+    .trim();
+  return withoutPrefix || `Clip ${clipNumber}`;
+}
+
+export function getClipOptions(clip: ClipItem): ClipOption[] {
+  if (Array.isArray(clip.options) && clip.options.length > 0) {
+    return clip.options;
+  }
+  return [
+    {
+      label: 'Opción 1',
+      description: clip.description,
+      hashtags: clip.hashtags || [],
+    },
+  ];
+}
+
+export function getActiveClipOption(clip: ClipItem, optionIndex = 0): ClipOption {
+  const opts = getClipOptions(clip);
+  const safeIdx = Math.min(Math.max(0, optionIndex), opts.length - 1);
+  return opts[safeIdx];
+}
+
+export function formatFullClipboardText(
+  clip: Pick<ClipItem, 'description' | 'hashtags'>
+): string {
+  const cleanDesc = (clip.description || '').trim();
+  const tagsLine = (clip.hashtags || []).join(' ').trim();
   if (!tagsLine) return cleanDesc;
-  // Avoid duplicating hashtags if description already ends with the exact hashtag string
   if (cleanDesc.endsWith(tagsLine)) {
     return cleanDesc;
   }
   return `${cleanDesc}\n\n${tagsLine}`;
 }
 
+function splitOptionBodyAndHashtags(rawLines: string[]): {
+  description: string;
+  hashtags: string[];
+} {
+  const nonSeparatorLines = rawLines
+    .map((l) => l.trim())
+    .filter((l) => !isDecorativeSeparator(l));
+
+  const descLines: string[] = [];
+  const collectedTags: string[] = [];
+
+  for (const line of nonSeparatorLines) {
+    if (!line) {
+      // Preserve single paragraph break inside description if we already have text
+      if (descLines.length > 0 && descLines[descLines.length - 1] !== '') {
+        descLines.push('');
+      }
+      continue;
+    }
+
+    if (HASHTAG_ONLY_LINE_RE.test(line)) {
+      const tags = extractHashtagsFromText(line);
+      for (const t of tags) {
+        if (!collectedTags.includes(t)) collectedTags.push(t);
+      }
+      continue;
+    }
+
+    descLines.push(line);
+  }
+
+  // Trim trailing empty lines
+  while (descLines.length > 0 && descLines[descLines.length - 1] === '') {
+    descLines.pop();
+  }
+
+  let description = descLines.join('\n').trim();
+
+  // If no dedicated hashtag line was found, extract trailing inline hashtags from description
+  if (collectedTags.length === 0 && description) {
+    const trailingTagsMatch = description.match(/((?:\s*#[\p{L}\p{N}_]+)+)\s*$/u);
+    if (trailingTagsMatch) {
+      const inlineTags = extractHashtagsFromText(trailingTagsMatch[1]);
+      for (const t of inlineTags) {
+        if (!collectedTags.includes(t)) collectedTags.push(t);
+      }
+      const stripped = description.slice(0, trailingTagsMatch.index).trim();
+      if (stripped) {
+        description = stripped;
+      }
+    }
+  }
+
+  return {
+    description,
+    hashtags: collectedTags,
+  };
+}
+
+function parseOptionsFromClipBody(bodyLines: string[]): ClipOption[] {
+  const cleanedLines = bodyLines.filter((l) => !isDecorativeSeparator(l));
+
+  const optionBuckets: Array<{ label: string; lines: string[] }> = [];
+  let currentBucket: { label: string; lines: string[] } | null = null;
+  let preambleLines: string[] = [];
+
+  for (const rawLine of cleanedLines) {
+    const trimmed = rawLine.trim();
+    const optMatch = trimmed.match(OPTION_HEADER_RE);
+
+    if (optMatch) {
+      if (currentBucket) {
+        optionBuckets.push(currentBucket);
+      }
+      const optNum = optMatch[1] || String(optionBuckets.length + 1);
+      const inlineContent = (optMatch[2] || '').trim();
+      currentBucket = {
+        label: `Opción ${optNum}`,
+        lines: inlineContent ? [inlineContent] : [],
+      };
+    } else if (currentBucket) {
+      currentBucket.lines.push(rawLine);
+    } else {
+      preambleLines.push(rawLine);
+    }
+  }
+
+  if (currentBucket) {
+    optionBuckets.push(currentBucket);
+  }
+
+  // If explicit Opción 1 / Opción 2 blocks were found, build one ClipOption per block
+  if (optionBuckets.length > 0) {
+    const builtOptions: ClipOption[] = [];
+    optionBuckets.forEach((bucket, idx) => {
+      const { description, hashtags } = splitOptionBodyAndHashtags(bucket.lines);
+      if (description || hashtags.length > 0) {
+        builtOptions.push({
+          label: bucket.label || `Opción ${idx + 1}`,
+          description: description || hashtags.join(' '),
+          hashtags,
+        });
+      }
+    });
+    if (builtOptions.length > 0) {
+      return builtOptions;
+    }
+  }
+
+  // Otherwise treat the entire body as a single clean option
+  const { description, hashtags } = splitOptionBodyAndHashtags(preambleLines);
+  if (!description && hashtags.length === 0) {
+    return [];
+  }
+  return [
+    {
+      label: 'Opción 1',
+      description: description || hashtags.join(' '),
+      hashtags,
+    },
+  ];
+}
+
 export function parseClipsInput(rawInput: string): ClipItem[] {
   const trimmed = rawInput.trim();
   if (!trimmed) return [];
 
-  // 1. Try JSON parsing first
+  // 1. JSON format support
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
     try {
       const parsed = JSON.parse(trimmed);
@@ -137,108 +322,200 @@ export function parseClipsInput(rawInput: string): ClipItem[] {
       list.forEach((item: Record<string, unknown>, idx: number) => {
         if (!item || typeof item !== 'object') return;
         const rawTitle = String(
-          item.title ?? item.titulo ?? item.name ?? item.nombre ?? `Clip ${item.number ?? item.numero ?? idx + 1}`
+          item.title ??
+            item.titulo ??
+            item.name ??
+            item.nombre ??
+            `Clip ${item.number ?? item.numero ?? idx + 1}`
         ).trim();
+        const num = String(
+          item.number ?? item.numero ?? extractClipNumber(rawTitle, idx + 1)
+        );
+        const cleanTitle = stripLeadingClipNumber(rawTitle, num);
+
+        let options: ClipOption[] | undefined;
+        if (Array.isArray(item.options) && item.options.length > 0) {
+          options = (item.options as Array<Record<string, unknown>>)
+            .map((opt, oIdx) => {
+              const desc = String(opt.description ?? opt.descripcion ?? '').trim();
+              const tags = normalizeHashtags(
+                (opt.hashtags ?? opt.tags) as string[] | string | undefined,
+                desc
+              );
+              return {
+                label: String(opt.label ?? `Opción ${oIdx + 1}`).trim(),
+                description: desc,
+                hashtags: tags,
+              };
+            })
+            .filter((o) => o.description || o.hashtags.length > 0);
+        }
+
         let rawDesc = String(
-          item.description ?? item.descripcion ?? item.text ?? item.texto ?? item.caption ?? ''
+          item.description ??
+            item.descripcion ??
+            item.text ??
+            item.texto ??
+            item.caption ??
+            options?.[0]?.description ??
+            ''
         ).trim();
 
-        const rawTags = (item.hashtags ?? item.tags ?? item.etiquetas) as string[] | string | undefined;
-        const hashtags = normalizeHashtags(rawTags, rawDesc);
+        const rawTags = (item.hashtags ?? item.tags ?? item.etiquetas) as
+          | string[]
+          | string
+          | undefined;
+        const hashtags =
+          options && options[0]
+            ? options[0].hashtags
+            : normalizeHashtags(rawTags, rawDesc);
 
-        // Strip trailing inline hashtags from description if they were extracted from it
-        if (!rawTags && rawDesc) {
+        if (!rawTags && !options && rawDesc) {
           const stripped = rawDesc.replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trim();
           if (stripped) rawDesc = stripped;
         }
 
-        const num = String(item.number ?? item.numero ?? extractClipNumber(rawTitle, idx + 1));
-        const normalizedTitle = /clip\s*\d+/i.test(rawTitle)
-          ? rawTitle
-          : `Clip ${num} - ${rawTitle}`;
+        const primaryDesc = options?.[0]?.description || rawDesc || cleanTitle;
 
         results.push({
           id: String(item.id ?? `clip-${num}-${idx}`),
           number: num,
-          title: normalizedTitle,
-          description: rawDesc || normalizedTitle,
+          title: cleanTitle,
+          description: primaryDesc,
           hashtags,
+          options:
+            options && options.length > 0
+              ? options
+              : [{ label: 'Opción 1', description: primaryDesc, hashtags }],
           copiedCount: Number(item.copiedCount ?? 0),
         });
       });
 
       if (results.length > 0) return results;
     } catch {
-      // Fall through to plain text parser
+      // Fall through to structured plain-text parser
     }
   }
 
-  // 2. Plain-text / Multi-clip block parsing
-  // Supports separating clips by blank lines, "---", or lines starting with "Clip <num>"
-  const lines = trimmed.split(/\r?\n/);
-  const blocks: string[][] = [];
-  let currentBlock: string[] = [];
+  // 2. Structured plain-text parser (handles ====, CLIP 191 - ..., Opción 1:, Opción 2:, hashtags)
+  const rawLines = trimmed.split(/\r?\n/);
 
-  for (const line of lines) {
-    const cleanLine = line.trim();
-    if (/^---+$/.test(cleanLine)) {
-      if (currentBlock.length > 0) {
-        blocks.push(currentBlock);
-        currentBlock = [];
+  interface RawClipSection {
+    number: string;
+    title: string;
+    bodyLines: string[];
+  }
+
+  const sections: RawClipSection[] = [];
+  let currentSection: RawClipSection | null = null;
+
+  for (const rawLine of rawLines) {
+    const line = rawLine.trim();
+
+    // Completely ignore decorative separator lines (e.g. ========================)
+    if (isDecorativeSeparator(line)) {
+      continue;
+    }
+
+    if (!line) {
+      if (currentSection) {
+        currentSection.bodyLines.push('');
       }
       continue;
     }
 
-    const isNewClipHeader = /^(?:clip\s*#?\s*\d+|#\d+\s*[-:.]|\d+\s*[-.)]\s+)/i.test(cleanLine);
-    if (isNewClipHeader && currentBlock.length > 0) {
-      blocks.push(currentBlock);
-      currentBlock = [cleanLine];
-    } else if (cleanLine === '') {
-      if (currentBlock.length > 1) {
-        blocks.push(currentBlock);
-        currentBlock = [];
+    // Check explicit "CLIP 191 - ..." header first
+    const clipMatch = line.match(CLIP_HEADER_RE);
+    if (clipMatch) {
+      if (currentSection) {
+        sections.push(currentSection);
       }
+      const num = clipMatch[1];
+      const rawTitlePart = cleanDecorativeMarkdown(clipMatch[2] || '');
+      currentSection = {
+        number: num,
+        title: rawTitlePart || `Clip ${num}`,
+        bodyLines: [],
+      };
+      continue;
+    }
+
+    // Check numbered clip header like "191 - Título" ONLY if it is NOT an Option line and NOT a hashtag line
+    if (!OPTION_HEADER_RE.test(line) && !HASHTAG_ONLY_LINE_RE.test(line)) {
+      const numMatch = line.match(NUMBERED_HEADER_RE);
+      if (numMatch && !currentSection) {
+        const num = numMatch[1];
+        const rawTitlePart = cleanDecorativeMarkdown(numMatch[2] || '');
+        currentSection = {
+          number: num,
+          title: rawTitlePart || `Clip ${num}`,
+          bodyLines: [],
+        };
+        continue;
+      }
+    }
+
+    if (!currentSection) {
+      // Fallback if user pasted text with no CLIP header at all
+      const num = extractClipNumber(line, sections.length + 1);
+      const cleanFirst = cleanDecorativeMarkdown(line);
+      currentSection = {
+        number: num,
+        title: stripLeadingClipNumber(cleanFirst, num),
+        bodyLines: [],
+      };
     } else {
-      currentBlock.push(cleanLine);
+      currentSection.bodyLines.push(rawLine);
     }
   }
-  if (currentBlock.length > 0) {
-    blocks.push(currentBlock);
+
+  if (currentSection) {
+    sections.push(currentSection);
   }
 
-  return blocks.map((blockLines, idx) => {
-    const firstLine = blockLines[0] || `Clip ${idx + 1}`;
-    let title = firstLine;
-    let bodyText = blockLines.slice(1).join('\n').trim();
+  const parsedClips: ClipItem[] = [];
+  const timestampSuffix = Date.now().toString(36);
 
-    // If single line with a separator like "Clip 71 - Lávate tu calzón: Descripción..."
-    if (!bodyText && firstLine.includes(':')) {
-      const [head, ...rest] = firstLine.split(':');
-      if (rest.join(':').trim()) {
-        title = head.trim();
-        bodyText = rest.join(':').trim();
-      }
-    } else if (!bodyText) {
-      bodyText = firstLine;
+  sections.forEach((sec, idx) => {
+    const options = parseOptionsFromClipBody(sec.bodyLines);
+
+    // If a clip header had no body lines (e.g. user pasted just 1 line), use the title cleanly
+    if (options.length === 0) {
+      if (!sec.title || isDecorativeSeparator(sec.title)) return;
+      const fallbackTags = extractHashtagsFromText(sec.title);
+      const cleanDesc =
+        sec.title.replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trim() || sec.title;
+      parsedClips.push({
+        id: `clip-${sec.number}-${idx}-${timestampSuffix}`,
+        number: sec.number,
+        title: sec.title,
+        description: cleanDesc,
+        hashtags: fallbackTags,
+        options: [
+          {
+            label: 'Opción 1',
+            description: cleanDesc,
+            hashtags: fallbackTags,
+          },
+        ],
+        copiedCount: 0,
+      });
+      return;
     }
 
-    const num = extractClipNumber(title, idx + 1);
-    if (!/clip\s*\d+/i.test(title)) {
-      title = `Clip ${num} - ${title.replace(/^\d+\s*[-.)]\s*/, '')}`;
-    }
-
-    const hashtags = normalizeHashtags(undefined, bodyText);
-    const cleanedDesc = bodyText.replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trim() || bodyText;
-
-    return {
-      id: `clip-${num}-${idx}-${Date.now().toString(36)}`,
-      number: num,
-      title,
-      description: cleanedDesc,
-      hashtags,
+    const primary = options[0];
+    parsedClips.push({
+      id: `clip-${sec.number}-${idx}-${timestampSuffix}`,
+      number: sec.number,
+      title: sec.title,
+      description: primary.description,
+      hashtags: primary.hashtags,
+      options,
       copiedCount: 0,
-    };
+    });
   });
+
+  return parsedClips;
 }
 
 export function filterClips(clips: ClipItem[], query: string): ClipItem[] {
@@ -246,10 +523,20 @@ export function filterClips(clips: ClipItem[], query: string): ClipItem[] {
   if (!q) return clips;
 
   return clips.filter((clip) => {
-    const inNumber = clip.number.toLowerCase().includes(q) || `clip ${clip.number}`.toLowerCase().includes(q);
+    const inNumber =
+      clip.number.toLowerCase().includes(q) ||
+      `clip ${clip.number}`.toLowerCase().includes(q) ||
+      `#${clip.number}`.toLowerCase().includes(q);
     const inTitle = clip.title.toLowerCase().includes(q);
     const inDesc = clip.description.toLowerCase().includes(q);
-    const inTags = clip.hashtags.some((tag) => tag.toLowerCase().includes(q));
-    return inNumber || inTitle || inDesc || inTags;
+    const inTags = (clip.hashtags || []).some((tag) =>
+      tag.toLowerCase().includes(q)
+    );
+    const inOptions = (clip.options || []).some(
+      (opt) =>
+        opt.description.toLowerCase().includes(q) ||
+        opt.hashtags.some((t) => t.toLowerCase().includes(q))
+    );
+    return inNumber || inTitle || inDesc || inTags || inOptions;
   });
 }

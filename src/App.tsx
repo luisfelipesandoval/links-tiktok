@@ -8,6 +8,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import {
   ClipItem,
+  ClipOption,
   DEFAULT_CLIPS,
   filterClips,
 } from './utils/clipParser';
@@ -52,7 +53,7 @@ function ClipCopyWorkspace() {
         return [];
       }
     } catch {
-      // Fallback to default clips only on very first uninitialized load
+      // Fallback to default clip only on very first uninitialized load
     }
     return DEFAULT_CLIPS;
   });
@@ -83,6 +84,7 @@ function ClipCopyWorkspace() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [filterMode, setFilterMode] = useState<'all' | 'pending' | 'copied'>('all');
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
@@ -90,7 +92,6 @@ function ClipCopyWorkspace() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [asyncFirestoreError, setAsyncFirestoreError] = useState<Error | null>(null);
 
-  // Allow automated Playwright inspection with ?autostart=1 while enforcing login gate by default
   const isAutostartBypass = useMemo(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -100,7 +101,6 @@ function ClipCopyWorkspace() {
     throw asyncFirestoreError;
   }
 
-  // Listen to Firebase Auth state
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
@@ -114,7 +114,7 @@ function ClipCopyWorkspace() {
     return isAuthorizedUserEmail(currentUser?.email);
   }, [currentUser, isAutostartBypass]);
 
-  // Attach real-time Firestore listener when authorized user is signed in
+  // Real-time Firestore listener when authorized user is signed in
   useEffect(() => {
     if (!isAuthReady || !currentUser || !isAuthorizedUserEmail(currentUser.email)) return;
 
@@ -128,9 +128,7 @@ function ClipCopyWorkspace() {
       clipsQuery,
       (snapshot) => {
         if (snapshot.empty) {
-          // When all clips are deleted in Firestore, keep the list empty! Never re-upload deleted clips.
           setClips([]);
-          setRawText('');
           window.localStorage.setItem(STORAGE_INITIALIZED_KEY, 'true');
           return;
         }
@@ -138,12 +136,21 @@ function ClipCopyWorkspace() {
         const cloudClips: ClipItem[] = [];
         snapshot.forEach((docSnap) => {
           const data = docSnap.data();
+          const rawOptions = Array.isArray(data.options)
+            ? (data.options as ClipOption[]).map((o, i) => ({
+                label: String(o.label ?? `Opción ${i + 1}`),
+                description: String(o.description ?? ''),
+                hashtags: Array.isArray(o.hashtags) ? o.hashtags.map(String) : [],
+              }))
+            : undefined;
+
           cloudClips.push({
             id: docSnap.id,
             number: String(data.number ?? '1'),
             title: String(data.title ?? 'Clip'),
             description: String(data.description ?? ''),
-            hashtags: Array.isArray(data.hashtags) ? data.hashtags : [],
+            hashtags: Array.isArray(data.hashtags) ? data.hashtags.map(String) : [],
+            options: rawOptions,
             copiedCount: Number(data.copiedCount ?? 0),
           });
         });
@@ -159,7 +166,6 @@ function ClipCopyWorkspace() {
 
         window.localStorage.setItem(STORAGE_INITIALIZED_KEY, 'true');
         setClips(cloudClips);
-        setRawText(JSON.stringify(cloudClips, null, 2));
       },
       (error) => {
         try {
@@ -175,7 +181,7 @@ function ClipCopyWorkspace() {
     return () => unsub();
   }, [isAuthReady, currentUser]);
 
-  // Persist clips to localStorage automatically whenever updated (including empty array [])
+  // Persist clips to localStorage automatically (including empty array [])
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_INITIALIZED_KEY, 'true');
@@ -185,7 +191,6 @@ function ClipCopyWorkspace() {
     }
   }, [clips]);
 
-  // Persist raw paste area automatically to localStorage
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_RAW_KEY, rawText);
@@ -194,7 +199,6 @@ function ClipCopyWorkspace() {
     }
   }, [rawText]);
 
-  // Persist current sequential index to localStorage
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_SEQ_INDEX_KEY, String(sequentialIndex));
@@ -219,13 +223,15 @@ function ClipCopyWorkspace() {
     [clips]
   );
 
+  const activeClipId = clips[Math.min(sequentialIndex, Math.max(0, clips.length - 1))]?.id;
+
   const handleGoogleSignIn = async () => {
     setAuthError(null);
     try {
       const cred = await signInWithGoogle();
       if (!isAuthorizedUserEmail(cred.user?.email)) {
         setAuthError(
-          `Acceso denegado: "${cred.user?.email}" no está autorizado. Esta aplicación es exclusiva para ${AUTHORIZED_EMAIL}.`
+          `Acceso denegado: "${cred.user?.email}" no está autorizado. Esta app es exclusiva para ${AUTHORIZED_EMAIL}.`
         );
         await signOutUser();
       }
@@ -262,11 +268,7 @@ function ClipCopyWorkspace() {
   };
 
   const handleDeleteClip = async (clipId: string) => {
-    setClips((prev) => {
-      const updated = prev.filter((c) => c.id !== clipId);
-      setRawText(updated.length > 0 ? JSON.stringify(updated, null, 2) : '');
-      return updated;
-    });
+    setClips((prev) => prev.filter((c) => c.id !== clipId));
     if (currentUser && isAuthorizedUserEmail(currentUser.email)) {
       try {
         await deleteClipFromCloud(clipId);
@@ -280,6 +282,7 @@ function ClipCopyWorkspace() {
     setClips([]);
     setRawText('');
     setSequentialIndex(0);
+    setConfirmClearAll(false);
     window.localStorage.setItem(STORAGE_INITIALIZED_KEY, 'true');
     window.localStorage.setItem(STORAGE_CLIPS_KEY, '[]');
     window.localStorage.setItem(STORAGE_RAW_KEY, '');
@@ -308,6 +311,7 @@ function ClipCopyWorkspace() {
           title: updated.title ?? existing.title,
           description: updated.description ?? existing.description,
           hashtags: updated.hashtags ?? existing.hashtags,
+          options: updated.options ?? existing.options,
         });
       } catch (err) {
         setAsyncFirestoreError(err instanceof Error ? err : new Error(String(err)));
@@ -318,6 +322,7 @@ function ClipCopyWorkspace() {
   const handleReplaceClips = async (newClips: ClipItem[]) => {
     setClips(newClips);
     setSequentialIndex(0);
+    setConfirmClearAll(false);
     if (currentUser && isAuthorizedUserEmail(currentUser.email)) {
       setIsSyncingCloud(true);
       try {
@@ -331,7 +336,8 @@ function ClipCopyWorkspace() {
   };
 
   const handleAppendClips = async (additionalClips: ClipItem[]) => {
-    setClips((prev) => [...additionalClips, ...prev]);
+    setClips((prev) => [...prev, ...additionalClips]);
+    setConfirmClearAll(false);
     if (currentUser && isAuthorizedUserEmail(currentUser.email)) {
       setIsSyncingCloud(true);
       try {
@@ -344,7 +350,7 @@ function ClipCopyWorkspace() {
     }
   };
 
-  // 1. Pantalla de carga inicial mientras Firebase verifica la sesión
+  // 1. Verificación inicial de sesión
   if (!isAuthReady && !isAutostartBypass) {
     return (
       <div className="min-h-screen bg-[#0f0f12] text-[#f4f4f6] flex items-center justify-center p-4">
@@ -352,46 +358,39 @@ function ClipCopyWorkspace() {
           <div className="text-lg font-bold text-white mb-1">
             ClipCopy <span className="text-[#25f4ee]">TikTok</span>
           </div>
-          <p className="text-xs text-zinc-400">Verificando sesión de Google...</p>
+          <p className="text-xs text-zinc-400">Verificando sesión...</p>
         </div>
       </div>
     );
   }
 
-  // 2. PANTALLA DE LOGIN DE FRENTE (Exclusiva para chat.gpt.sandoval@gmail.com)
+  // 2. Pantalla de acceso privado
   if (!isAuthorized) {
     const isWrongAccount = currentUser && !isAuthorizedUserEmail(currentUser.email);
 
     return (
       <div className="min-h-screen bg-[#0f0f12] text-[#f4f4f6] flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-[#1a1a24] border border-white/15 rounded-2xl p-6 sm:p-8 shadow-2xl text-center">
-          <div className="mb-5">
-            <h1 className="text-2xl font-bold tracking-tight text-white mb-1.5">
-              ClipCopy <span className="text-[#25f4ee]">TikTok</span>
-            </h1>
-            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-              Acceso privado con sincronización en tiempo real entre tus dispositivos.
-            </p>
-          </div>
+        <div className="max-w-sm w-full bg-[#1a1a24] border border-white/15 rounded-2xl p-6 text-center">
+          <h1 className="text-2xl font-bold tracking-tight text-white mb-1.5">
+            ClipCopy <span className="text-[#25f4ee]">TikTok</span>
+          </h1>
+          <p className="text-xs text-zinc-400 mb-5">
+            Acceso privado sincronizado en todos tus dispositivos.
+          </p>
 
-          <div className="bg-[#0f0f12] border border-white/10 rounded-xl p-3.5 mb-5 text-left">
-            <div className="text-[11px] text-zinc-400 mb-0.5">
-              Cuenta autorizada:
-            </div>
-            <div className="text-xs sm:text-sm font-mono font-semibold text-[#25f4ee] break-all">
+          <div className="bg-[#0f0f12] border border-white/10 rounded-xl p-3 mb-5 text-left">
+            <div className="text-[11px] text-zinc-400 mb-0.5">Cuenta autorizada:</div>
+            <div className="text-xs font-mono font-semibold text-[#25f4ee] break-all">
               {AUTHORIZED_EMAIL}
             </div>
           </div>
 
           {isWrongAccount && (
-            <div className="bg-[#fe2c55]/15 border border-[#fe2c55]/40 rounded-xl p-3.5 mb-5 text-left">
-              <p className="text-xs font-bold text-[#fe2c55] mb-1">
+            <div className="bg-[#fe2c55]/15 border border-[#fe2c55]/40 rounded-xl p-3 mb-4 text-left text-xs text-zinc-200">
+              <p className="font-bold text-[#fe2c55] mb-0.5">
                 Cuenta no autorizada ({currentUser?.email})
               </p>
-              <p className="text-xs text-zinc-300">
-                Esta aplicación solo permite el acceso a{' '}
-                <span className="font-mono text-white">{AUTHORIZED_EMAIL}</span>.
-              </p>
+              <p>Ingresa con {AUTHORIZED_EMAIL}.</p>
             </div>
           )}
 
@@ -401,57 +400,48 @@ function ClipCopyWorkspace() {
             </div>
           )}
 
-          {isWrongAccount ? (
-            <button
-              type="button"
-              onClick={async () => {
-                await signOutUser();
-                await handleGoogleSignIn();
-              }}
-              className="w-full min-h-[54px] py-3.5 px-5 rounded-xl bg-[#fe2c55] hover:bg-[#e6254b] active:scale-[0.98] text-white font-bold text-base flex items-center justify-center gap-2 shadow-lg shadow-[#fe2c55]/25 transition-all cursor-pointer"
-            >
-              <span>Cambiar a la cuenta autorizada</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              className="w-full min-h-[54px] py-3.5 px-5 rounded-xl bg-[#fe2c55] hover:bg-[#e6254b] active:scale-[0.98] text-white font-bold text-base flex items-center justify-center gap-2.5 shadow-lg shadow-[#fe2c55]/25 transition-all cursor-pointer"
-            >
-              <span>🔐 Ingresar con Google</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={async () => {
+              if (isWrongAccount) await signOutUser();
+              await handleGoogleSignIn();
+            }}
+            className="w-full min-h-[54px] py-3.5 px-5 rounded-xl bg-[#fe2c55] hover:bg-[#e6254b] active:scale-[0.98] text-white font-bold text-base flex items-center justify-center gap-2 transition-all cursor-pointer"
+          >
+            <span>
+              {isWrongAccount ? 'Cambiar a cuenta autorizada' : '🔐 Ingresar con Google'}
+            </span>
+          </button>
         </div>
       </div>
     );
   }
 
-  // 3. PANEL PRINCIPAL (Aparece recién después de ingresar con la cuenta autorizada)
+  // 3. Espacio de trabajo ultra limpio (1 sola fila fija arriba + recuadro secuencial inmediato)
   return (
     <div className="min-h-screen bg-[#0f0f12] text-[#f4f4f6] antialiased selection:bg-[#fe2c55] selection:text-white">
-      {/* BARRA SUPERIOR FIJA (<= 15% mobile viewport height) con buscador instantáneo */}
-      <header className="sticky top-0 z-30 bg-[#0f0f12]/90 backdrop-blur-md border-b border-white/10">
-        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-2.5 flex items-center justify-between gap-2.5 sm:gap-4">
-          {/* Brand title */}
+      <header className="sticky top-0 z-30 bg-[#0f0f12]/95 backdrop-blur-md border-b border-white/10">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 py-2 flex items-center gap-2 sm:gap-3">
+          {/* Brand compacto en escritorio */}
           <a
             href="#top"
-            className="text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-1"
+            className="hidden sm:flex text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0 items-center gap-1 mr-1"
           >
             <span>ClipCopy</span>
             <span className="text-[#25f4ee]">TikTok</span>
           </a>
 
-          {/* Buscador / Filtro Rápido fijo en barra superior */}
-          <div className="relative flex-1 max-w-md">
+          {/* Buscador instantáneo */}
+          <div className="relative flex-1">
             <label htmlFor="quick-search-input" className="sr-only">
-              Buscar clips por número o palabra clave
+              Buscar clip por número o palabra clave
             </label>
             <input
               id="quick-search-input"
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar clip #71 o palabra..."
+              placeholder="Buscar #191 o palabra..."
               className="w-full min-h-[44px] pl-9 pr-8 py-2 bg-[#1a1a24] border border-white/15 rounded-xl text-sm text-white placeholder-zinc-400 focus:outline-none focus:border-[#25f4ee] transition-colors"
             />
             <svg
@@ -469,70 +459,52 @@ function ClipCopyWorkspace() {
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Limpiar búsqueda"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
               >
                 ✕
               </button>
             )}
           </div>
 
-          {/* Botón superior en escritorio */}
+          {/* Botón único compacto para pegar clips */}
           <button
             type="button"
             onClick={() => setIsDrawerOpen((prev) => !prev)}
             aria-expanded={isDrawerOpen}
-            className={`hidden sm:flex min-h-[44px] px-4 py-2 rounded-xl border text-sm font-semibold items-center gap-1.5 shrink-0 transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+            className={`min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0 transition-all active:scale-[0.97] cursor-pointer whitespace-nowrap ${
               isDrawerOpen
-                ? 'bg-[#25f4ee] text-zinc-950 border-[#25f4ee] font-bold'
+                ? 'bg-[#25f4ee] text-zinc-950 border-[#25f4ee]'
                 : 'bg-[#1a1a24] hover:bg-zinc-800 text-white border-white/15'
             }`}
           >
-            <span>📥 Cargar / Pegar Descripciones</span>
+            <span>📥 Pegar</span>
           </button>
-        </div>
-      </header>
 
-      {/* CONTENIDO PRINCIPAL */}
-      <main id="top" className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-3.5 pb-16">
-        {/* Barra discreta de cuenta conectada + botón móvil para cargar descripciones */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5 text-xs text-zinc-400">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[#25f4ee] font-semibold">☁️ Sincronizado:</span>
-            <span className="font-mono text-zinc-200 truncate">
-              {currentUser?.email || AUTHORIZED_EMAIL}
-            </span>
-            {isSyncingCloud && (
-              <span className="text-[#25f4ee]">· Guardando...</span>
-            )}
-          </div>
+          {/* Cerrar sesión discreto */}
           {currentUser && (
             <button
               type="button"
               onClick={() => signOutUser()}
-              className="text-xs text-zinc-400 hover:text-white underline cursor-pointer"
+              aria-label="Cerrar sesión"
+              title={`Conectado: ${currentUser.email} — Cerrar sesión`}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-[#1a1a24] hover:bg-zinc-800 border border-white/10 text-zinc-400 hover:text-white transition-colors shrink-0 cursor-pointer"
             >
-              Cerrar sesión
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
+              </svg>
             </button>
           )}
         </div>
+      </header>
 
-        {/* Botón superior táctil en móvil */}
-        <div className="sm:hidden mb-3.5">
-          <button
-            type="button"
-            onClick={() => setIsDrawerOpen((prev) => !prev)}
-            aria-expanded={isDrawerOpen}
-            className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl border text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer ${
-              isDrawerOpen
-                ? 'bg-[#25f4ee] text-zinc-950 border-[#25f4ee]'
-                : 'bg-[#1a1a24] text-white border-white/15'
-            }`}
-          >
-            <span>📥 Cargar / Pegar Descripciones</span>
-          </button>
-        </div>
+      <main id="top" className="max-w-5xl mx-auto px-3 sm:px-6 pt-3.5 pb-16">
+        {isSyncingCloud && (
+          <div className="mb-3 text-xs text-[#25f4ee] font-medium">
+            Guardando en la nube...
+          </div>
+        )}
 
-        {/* ZONA DE PEGADO COLAPSABLE */}
+        {/* Zona colapsable de pegado */}
         <PasteDrawer
           isOpen={isDrawerOpen}
           onClose={() => setIsDrawerOpen(false)}
@@ -544,7 +516,7 @@ function ClipCopyWorkspace() {
           currentClips={clips}
         />
 
-        {/* RECUADRO SUPERIOR DE COPIADO SECUENCIAL (71 -> 72 -> 73...) */}
+        {/* RECUADRO PRINCIPAL ARRIBA: COPIADO SECUENCIAL (191 -> 192 -> 193) */}
         <SequentialCopyBox
           clips={clips}
           currentIndex={sequentialIndex}
@@ -552,31 +524,8 @@ function ClipCopyWorkspace() {
           onCopied={handleClipCopied}
         />
 
-        {/* BARRA DE CONTROL Y FILTROS DE LA LISTA COMPLETA DE ABAJO */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pt-2 border-t border-white/10">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400 tabular-nums">
-            <span className="font-semibold text-zinc-100">
-              Todos los clips ({filteredClips.length})
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {totalCopiedCount} de {clips.length} copiados
-            </span>
-            {clips.length > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={handleClearAllClips}
-                  className="text-xs font-semibold text-[#fe2c55] hover:underline cursor-pointer"
-                >
-                  🗑️ Eliminar todo
-                </button>
-              </>
-            )}
-          </div>
-
-          {/* Controles segmentados interactivos */}
+        {/* Barra compacta de lista completa */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5 pt-2 border-t border-white/10">
           <div className="flex items-center gap-1 p-1 bg-[#1a1a24] border border-white/10 rounded-xl">
             <button
               type="button"
@@ -598,7 +547,7 @@ function ClipCopyWorkspace() {
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              Pendientes ({clips.length - totalCopiedCount})
+              Faltan ({clips.length - totalCopiedCount})
             </button>
             <button
               type="button"
@@ -609,26 +558,59 @@ function ClipCopyWorkspace() {
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              Copiados ({totalCopiedCount})
+              Listos ({totalCopiedCount})
             </button>
           </div>
+
+          {clips.length > 0 && (
+            <div className="flex items-center gap-2">
+              {confirmClearAll ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleClearAllClips}
+                    className="min-h-[36px] px-3 py-1 rounded-lg bg-[#fe2c55] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    Sí, borrar todo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(false)}
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Cancelar
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(true)}
+                  className="min-h-[36px] px-2.5 py-1 text-xs font-semibold text-zinc-400 hover:text-[#fe2c55] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  🗑️ Vaciar
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* GRID DE TODAS LAS TARJETAS DE CLIPS MÁS ABAJO */}
+        {/* Lista de todos los clips */}
         {filteredClips.length === 0 ? (
-          <div className="bg-[#1a1a24] border border-white/10 rounded-2xl p-8 text-center my-4">
+          <div className="bg-[#1a1a24] border border-white/10 rounded-2xl p-8 text-center">
             <p className="text-base font-bold text-white mb-1">
-              No se encontraron clips para &ldquo;{searchQuery || filterMode}&rdquo;
+              {searchQuery ? `Sin resultados para "${searchQuery}"` : 'No hay clips cargados'}
             </p>
             <p className="text-xs text-zinc-400 mb-4">
-              Prueba buscando otro número de clip, palabra clave o abre la zona de pegado para cargar nuevas descripciones.
+              {searchQuery
+                ? 'Prueba con otro número o palabra.'
+                : 'Toca "📥 Pegar" para cargar tu lista de clips.'}
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <div className="flex items-center justify-center gap-2">
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-zinc-800 text-xs font-semibold text-white cursor-pointer"
                 >
                   Limpiar búsqueda
                 </button>
@@ -636,23 +618,33 @@ function ClipCopyWorkspace() {
               <button
                 type="button"
                 onClick={() => setIsDrawerOpen(true)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#fe2c55] hover:bg-[#e6254b] text-xs font-bold text-white cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#fe2c55] text-xs font-bold text-white cursor-pointer"
               >
-                📥 Cargar / Pegar Descripciones
+                📥 Pegar clips
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredClips.map((clip) => (
-              <ClipCard
-                key={clip.id}
-                clip={clip}
-                onCopied={handleClipCopied}
-                onDelete={handleDeleteClip}
-                onUpdateClip={handleUpdateClip}
-              />
-            ))}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {filteredClips.map((clip) => {
+              const idxInMain = clips.findIndex((c) => c.id === clip.id);
+              return (
+                <ClipCard
+                  key={clip.id}
+                  clip={clip}
+                  isActiveInQueue={clip.id === activeClipId}
+                  onSelectForQueue={() => {
+                    if (idxInMain >= 0) {
+                      setSequentialIndex(idxInMain);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  onCopied={handleClipCopied}
+                  onDelete={handleDeleteClip}
+                  onUpdateClip={handleUpdateClip}
+                />
+              );
+            })}
           </div>
         )}
       </main>

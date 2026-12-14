@@ -2,7 +2,7 @@
   "entities": {
     "Clip": {
       "title": "Clip",
-      "description": "Un clip de TikTok con su número, título, descripción y 5 hashtags, sincronizado en la nube entre dispositivos.",
+      "description": "Un clip de TikTok con su número, título, descripción, hashtags y opciones alternativas (Opción 1, Opción 2), sincronizado en la nube entre dispositivos.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -14,25 +14,29 @@
         },
         "number": {
           "type": "string",
-          "description": "Número del clip (ej. 71)",
+          "description": "Número del clip (ej. 191)",
           "minLength": 1,
           "maxLength": 32
         },
         "title": {
           "type": "string",
-          "description": "Título completo del clip (ej. Clip 71 - Lávate tu calzón)",
+          "description": "Título limpio del clip sin símbolos decorativos",
           "minLength": 1,
-          "maxLength": 200
+          "maxLength": 240
         },
         "description": {
           "type": "string",
-          "description": "Descripción completa lista para copiar a TikTok",
+          "description": "Descripción principal lista para copiar a TikTok",
           "minLength": 1,
           "maxLength": 4000
         },
         "hashtags": {
           "type": "array",
-          "description": "Lista de hasta 10 hashtags del clip (por defecto 5)"
+          "description": "Lista de hashtags del clip"
+        },
+        "options": {
+          "type": "array",
+          "description": "Opciones alternativas de descripción y hashtags (ej. Opción 1, Opción 2)"
         },
         "copiedCount": {
           "type": "number",
@@ -66,7 +70,7 @@
       "schema": {
         "$ref": "#/entities/Clip"
       },
-      "description": "Colección de clips de TikTok sincronizados por usuario (ownerId == request.auth.uid)"
+      "description": "Colección de clips de TikTok sincronizados exclusivamente para chat.gpt.sandoval@gmail.com"
     }
   }
 }

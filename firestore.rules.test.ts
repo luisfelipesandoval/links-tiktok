@@ -24,7 +24,7 @@ test('Dirty Dozen Security Invariants in Firestore Rules', () => {
   assert.match(rulesText, /incoming\(\)\.updatedAt == request\.time/);
   // 8. Size constraints on strings & arrays
   assert.match(rulesText, /data\.description\.size\(\) <= 4000/);
-  assert.match(rulesText, /data\.hashtags\.size\(\) <= 10/);
+  assert.match(rulesText, /data\.hashtags\.size\(\) <= 20/);
   // 9. Path variable hardening isValidId(clipId)
   assert.match(rulesText, /isValidId\(clipId\)/);
   // 10. Query enforcer on allow list

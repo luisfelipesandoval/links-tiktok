@@ -4,6 +4,7 @@ import {
   parseClipsInput,
   filterClips,
   formatFullClipboardText,
+  SAMPLE_PASTE_TEXT,
   DEFAULT_CLIPS,
 } from './clipParser';
 import {
@@ -14,7 +15,69 @@ import {
   findFirstPendingClipIndex,
 } from './sequentialQueue';
 
-test('parseClipsInput parses JSON array of clips with 5 hashtags', () => {
+test('parseClipsInput parses exact user format with ==== lines and Opción 1 / Opción 2 cleanly', () => {
+  const parsed = parseClipsInput(SAMPLE_PASTE_TEXT);
+
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].number, '191');
+  assert.equal(
+    parsed[0].title,
+    '¡CAJA DE COLINOS CON ARAÑA! ("¿POR QUÉ MIENTES SI ACÁ NO HAY NADA?")'
+  );
+  assert.equal(parsed[0].options?.length, 2);
+
+  // Opción 1
+  assert.equal(parsed[0].options?.[0].label, 'Opción 1');
+  assert.match(parsed[0].options?.[0].description || '', /^¡Quiso sorprenderla/);
+  assert.doesNotMatch(parsed[0].options?.[0].description || '', /====|Opción 1/);
+  assert.deepEqual(parsed[0].options?.[0].hashtags, [
+    '#Karolina',
+    '#CallePeru',
+    '#HumorPeruano',
+    '#ViralPeru',
+    '#TikTokPeru',
+  ]);
+
+  // Opción 2
+  assert.equal(parsed[0].options?.[1].label, 'Opción 2');
+  assert.match(parsed[0].options?.[1].description || '', /^Intentó meterle floro/);
+  assert.doesNotMatch(parsed[0].options?.[1].description || '', /====|Opción 2/);
+  assert.deepEqual(parsed[0].options?.[1].hashtags, [
+    '#Karolina',
+    '#Comedia',
+    '#EnVivo',
+    '#PeruViral',
+    '#Peru',
+  ]);
+});
+
+test('parseClipsInput parses multiple consecutive CLIP blocks with separators without creating ghost clips', () => {
+  const multiClipText = `${SAMPLE_PASTE_TEXT}
+
+==================================================
+CLIP 192 - REACCIÓN INESPERADA EN VIVO
+==================================================
+
+Opción 1:
+No vas a creer lo que respondió frente a todos 😱🔥
+
+#Karolina #Peru #ViralPeru #TikTokPeru #Humor
+
+Opción 2:
+Se quedó sin palabras en pleno directo 😂💥
+
+#Comedia #Viral #EnVivo #Peru #Fyp`;
+
+  const parsed = parseClipsInput(multiClipText);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].number, '191');
+  assert.equal(parsed[1].number, '192');
+  assert.equal(parsed[1].title, 'REACCIÓN INESPERADA EN VIVO');
+  assert.equal(parsed[1].options?.length, 2);
+  assert.equal(parsed[1].options?.[1].hashtags.length, 5);
+});
+
+test('parseClipsInput parses JSON array of clips', () => {
   const jsonInput = JSON.stringify([
     {
       number: 71,
@@ -27,47 +90,32 @@ test('parseClipsInput parses JSON array of clips with 5 hashtags', () => {
   const parsed = parseClipsInput(jsonInput);
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].number, '71');
-  assert.equal(parsed[0].title, 'Clip 71 - Lávate tu calzón');
+  assert.equal(parsed[0].title, 'Lávate tu calzón');
   assert.equal(parsed[0].hashtags.length, 5);
 });
 
-test('parseClipsInput parses plain text blocks of clips and auto-completes 5 hashtags', () => {
-  const rawText = `Clip 71 - Lávate tu calzón
-No puedo creer que dijo eso en vivo jajaja #humor #clips #streamer #fyp #viral
-
-Clip 88 - Reacción inesperada
-Miren la cara que pone al final del video #reaccion #gaming`;
-
-  const parsed = parseClipsInput(rawText);
-  assert.equal(parsed.length, 2);
-  assert.equal(parsed[0].number, '71');
-  assert.equal(parsed[0].title, 'Clip 71 - Lávate tu calzón');
-  assert.equal(parsed[0].hashtags.length, 5);
-  assert.equal(parsed[1].number, '88');
-  assert.equal(parsed[1].hashtags.length, 5);
-});
-
-test('filterClips filters accurately by number, title keyword, or hashtag', () => {
-  const byNum = filterClips(DEFAULT_CLIPS, '71');
+test('filterClips filters by clip number, title, option description, or hashtag', () => {
+  const byNum = filterClips(DEFAULT_CLIPS, '191');
   assert.equal(byNum.length, 1);
-  assert.equal(byNum[0].number, '71');
+  assert.equal(byNum[0].number, '191');
 
-  const byKeyword = filterClips(DEFAULT_CLIPS, 'calzón');
-  assert.equal(byKeyword.length, 1);
-  assert.equal(byKeyword[0].id, 'clip-71');
+  const byOption2Text = filterClips(DEFAULT_CLIPS, 'floro');
+  assert.equal(byOption2Text.length, 1);
 
-  const byHashtag = filterClips(DEFAULT_CLIPS, '#gaming');
+  const byHashtag = filterClips(DEFAULT_CLIPS, '#Comedia');
   assert.equal(byHashtag.length, 1);
-  assert.equal(byHashtag[0].number, '72');
 });
 
-test('formatFullClipboardText combines description and hashtags cleanly', () => {
+test('formatFullClipboardText combines description and hashtags cleanly without symbols', () => {
   const text = formatFullClipboardText({
     description: '¡Qué clip tan brutal!',
-    hashtags: ['#clips', '#humor', '#tiktok', '#fyp', '#viral'],
+    hashtags: ['#Karolina', '#CallePeru', '#HumorPeruano', '#ViralPeru', '#TikTokPeru'],
   });
 
-  assert.equal(text, '¡Qué clip tan brutal!\n\n#clips #humor #tiktok #fyp #viral');
+  assert.equal(
+    text,
+    '¡Qué clip tan brutal!\n\n#Karolina #CallePeru #HumorPeruano #ViralPeru #TikTokPeru'
+  );
 });
 
 test('isAuthorizedUserEmail strictly allows only chat.gpt.sandoval@gmail.com', () => {
@@ -77,7 +125,7 @@ test('isAuthorizedUserEmail strictly allows only chat.gpt.sandoval@gmail.com', (
   assert.equal(isAuthorizedUserEmail(null), false);
 });
 
-test('sequential queue advances 71 -> 72 -> 73 and wraps cleanly', () => {
+test('sequential queue advances cleanly and wraps around', () => {
   assert.equal(getNextSequentialIndex(0, 6), 1);
   assert.equal(getNextSequentialIndex(1, 6), 2);
   assert.equal(getNextSequentialIndex(5, 6), 0);
@@ -85,7 +133,7 @@ test('sequential queue advances 71 -> 72 -> 73 and wraps cleanly', () => {
 
   const sample = [
     { ...DEFAULT_CLIPS[0], copiedCount: 1 },
-    { ...DEFAULT_CLIPS[1], copiedCount: 0 },
+    { ...DEFAULT_CLIPS[0], id: 'clip-192', number: '192', copiedCount: 0 },
   ];
   assert.equal(findFirstPendingClipIndex(sample), 1);
 });

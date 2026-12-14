@@ -88,10 +88,12 @@ testConnection();
 
 // Blueprint validation constants
 const MAX_NUMBER_LEN = 32;
-const MAX_TITLE_LEN = 200;
+const MAX_TITLE_LEN = 240;
 const MAX_DESC_LEN = 4000;
-const MAX_HASHTAGS = 10;
+const MAX_HASHTAGS = 20;
 const MAX_HASHTAG_LEN = 100;
+const MAX_OPTIONS = 10;
+const MAX_OPTION_LABEL_LEN = 60;
 const ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 
 export function sanitizeClipDocId(rawId: string, fallbackIndex = 0): string {
@@ -102,21 +104,42 @@ export function sanitizeClipDocId(rawId: string, fallbackIndex = 0): string {
   return `clip-${fallbackIndex}-${Date.now().toString(36)}`;
 }
 
-export function buildValidatedClipPayload(clip: ClipItem, ownerId: string) {
-  const safeNumber = String(clip.number || '1').trim().slice(0, MAX_NUMBER_LEN) || '1';
-  const safeTitle = String(clip.title || `Clip ${safeNumber}`).trim().slice(0, MAX_TITLE_LEN) || `Clip ${safeNumber}`;
-  const safeDesc = String(clip.description || safeTitle).trim().slice(0, MAX_DESC_LEN) || safeTitle;
-  const safeTags = (Array.isArray(clip.hashtags) && clip.hashtags.length > 0
-    ? clip.hashtags
-    : ['#clips', '#tiktok', '#viral', '#fyp', '#parati']
-  )
+function sanitizeHashtagList(tags: string[] | undefined): string[] {
+  if (!Array.isArray(tags)) return [];
+  return tags
     .slice(0, MAX_HASHTAGS)
     .map((t) => String(t).trim().slice(0, MAX_HASHTAG_LEN))
     .filter(Boolean);
+}
 
-  if (safeTags.length === 0) {
-    safeTags.push('#clips');
-  }
+export function buildValidatedClipPayload(clip: ClipItem, ownerId: string) {
+  const safeNumber = String(clip.number || '1').trim().slice(0, MAX_NUMBER_LEN) || '1';
+  const safeTitle =
+    String(clip.title || `Clip ${safeNumber}`).trim().slice(0, MAX_TITLE_LEN) ||
+    `Clip ${safeNumber}`;
+  const safeDesc =
+    String(clip.description || safeTitle).trim().slice(0, MAX_DESC_LEN) || safeTitle;
+  const safeTags = sanitizeHashtagList(clip.hashtags);
+
+  const safeOptions =
+    Array.isArray(clip.options) && clip.options.length > 0
+      ? clip.options.slice(0, MAX_OPTIONS).map((opt, idx) => ({
+          label:
+            String(opt.label || `Opción ${idx + 1}`)
+              .trim()
+              .slice(0, MAX_OPTION_LABEL_LEN) || `Opción ${idx + 1}`,
+          description:
+            String(opt.description || safeDesc).trim().slice(0, MAX_DESC_LEN) ||
+            safeDesc,
+          hashtags: sanitizeHashtagList(opt.hashtags),
+        }))
+      : [
+          {
+            label: 'Opción 1',
+            description: safeDesc,
+            hashtags: safeTags,
+          },
+        ];
 
   const safeCopiedCount = Math.max(
     0,
@@ -127,8 +150,9 @@ export function buildValidatedClipPayload(clip: ClipItem, ownerId: string) {
     ownerId,
     number: safeNumber,
     title: safeTitle,
-    description: safeDesc,
-    hashtags: safeTags,
+    description: safeOptions[0].description,
+    hashtags: safeOptions[0].hashtags,
+    options: safeOptions,
     copiedCount: safeCopiedCount,
   };
 }
@@ -195,23 +219,40 @@ export async function incrementClipCopiedInCloud(
 
 export async function updateClipFieldsInCloud(
   clipId: string,
-  updates: { title: string; description: string; hashtags: string[] }
+  updates: {
+    title: string;
+    description: string;
+    hashtags: string[];
+    options?: ClipItem['options'];
+  }
 ): Promise<void> {
   const path = `clips/${clipId}`;
   try {
     const safeTitle = updates.title.trim().slice(0, MAX_TITLE_LEN) || 'Clip';
     const safeDesc = updates.description.trim().slice(0, MAX_DESC_LEN) || safeTitle;
-    const safeTags = updates.hashtags
-      .slice(0, MAX_HASHTAGS)
-      .map((t) => String(t).trim().slice(0, MAX_HASHTAG_LEN))
-      .filter(Boolean);
+    const safeTags = sanitizeHashtagList(updates.hashtags);
 
-    await updateDoc(doc(db, 'clips', clipId), {
+    const payload: Record<string, unknown> = {
       title: safeTitle,
       description: safeDesc,
-      hashtags: safeTags.length > 0 ? safeTags : ['#clips'],
+      hashtags: safeTags,
       updatedAt: serverTimestamp(),
-    });
+    };
+
+    if (Array.isArray(updates.options) && updates.options.length > 0) {
+      payload.options = updates.options.slice(0, MAX_OPTIONS).map((opt, idx) => ({
+        label:
+          String(opt.label || `Opción ${idx + 1}`)
+            .trim()
+            .slice(0, MAX_OPTION_LABEL_LEN) || `Opción ${idx + 1}`,
+        description:
+          String(opt.description || safeDesc).trim().slice(0, MAX_DESC_LEN) ||
+          safeDesc,
+        hashtags: sanitizeHashtagList(opt.hashtags),
+      }));
+    }
+
+    await updateDoc(doc(db, 'clips', clipId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
