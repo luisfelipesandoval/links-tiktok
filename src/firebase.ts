@@ -226,6 +226,22 @@ export async function deleteClipFromCloud(clipId: string): Promise<void> {
   }
 }
 
+export async function deleteAllClipsInCloud(ownerId: string): Promise<void> {
+  const path = 'clips';
+  try {
+    const existingQuery = query(collection(db, path), where('ownerId', '==', ownerId));
+    const snap = await getDocs(existingQuery);
+    if (snap.empty) return;
+    const batch = writeBatch(db);
+    snap.forEach((docSnap) => {
+      batch.delete(docSnap.ref);
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function createSingleClipInCloud(
   clip: ClipItem,
   ownerId: string

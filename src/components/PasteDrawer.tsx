@@ -10,6 +10,7 @@ interface PasteDrawerProps {
   onRawTextChange: (newText: string) => void;
   onReplaceClips: (clips: ClipItem[]) => void;
   onAppendClips: (clips: ClipItem[]) => void;
+  onClearAllClips: () => void;
   currentClips: ClipItem[];
 }
 
@@ -20,10 +21,11 @@ export const PasteDrawer: React.FC<PasteDrawerProps> = ({
   onRawTextChange,
   onReplaceClips,
   onAppendClips,
+  onClearAllClips,
   currentClips,
 }) => {
   const [statusMessage, setStatusMessage] = useState<string>(
-    'Guardado automático en localStorage activo'
+    'Guardado automático activo'
   );
   const [copiedHtmlCode, setCopiedHtmlCode] = useState(false);
 
@@ -36,14 +38,13 @@ export const PasteDrawer: React.FC<PasteDrawerProps> = ({
     onRawTextChange(val);
     const parsed = parseClipsInput(val);
     if (parsed.length > 0) {
-      onReplaceClips(parsed);
       setStatusMessage(
-        `✅ Guardado automático en localStorage (${parsed.length} ${
-          parsed.length === 1 ? 'clip detectado' : 'clips detectados'
-        })`
+        `✅ ${parsed.length} ${
+          parsed.length === 1 ? 'clip listo' : 'clips listos'
+        } para guardar`
       );
     } else if (!val.trim()) {
-      setStatusMessage('Pega un JSON o lista de clips con sus hashtags');
+      setStatusMessage('Caja vacía — pulsa "Eliminar Todos los Clips" si deseas dejar la lista en cero');
     }
   };
 
@@ -51,7 +52,7 @@ export const PasteDrawer: React.FC<PasteDrawerProps> = ({
     const formatted = JSON.stringify(DEFAULT_CLIPS, null, 2);
     onRawTextChange(formatted);
     onReplaceClips(DEFAULT_CLIPS);
-    setStatusMessage('✅ Lista de ejemplo cargada y guardada en localStorage');
+    setStatusMessage('✅ Lista de ejemplo cargada y guardada');
   };
 
   const handleLoadSampleText = () => {
@@ -100,8 +101,7 @@ A las 3 AM salen las verdades más duras 💡 Escuchen bien este consejo porque 
             📥 Cargar / Pegar Descripciones
           </h2>
           <p className="text-xs text-zinc-400">
-            Pega un JSON o lista de texto. Todo se guarda al instante en el{' '}
-            <code className="text-[#25f4ee] font-mono">localStorage</code> de tu celular.
+            Pega un JSON o lista de texto y guárdalo para sincronizarlo en todos tus dispositivos.
           </p>
         </div>
 
@@ -126,9 +126,20 @@ A las 3 AM salen las verdades más duras 💡 Escuchen bien este consejo porque 
               onRawTextChange('');
               setStatusMessage('Área de texto limpia');
             }}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-950/60 text-xs font-semibold text-zinc-300 hover:text-[#fe2c55] transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300 transition-colors cursor-pointer whitespace-nowrap"
           >
             Limpiar Caja
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onRawTextChange('');
+              onClearAllClips();
+              setStatusMessage('🗑️ Todos los clips fueron eliminados de este dispositivo y de la nube');
+            }}
+            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-red-950/70 hover:bg-[#fe2c55] border border-[#fe2c55]/40 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+          >
+            🗑️ Eliminar Todos los Clips
           </button>
         </div>
       </div>
@@ -167,6 +178,8 @@ A las 3 AM salen las verdades más duras 💡 Escuchen bien este consejo porque 
             onClick={() => {
               if (detectedClips.length > 0) {
                 onReplaceClips(detectedClips);
+              } else {
+                onClearAllClips();
               }
               onClose();
             }}

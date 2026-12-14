@@ -28,6 +28,7 @@ import {
   incrementClipCopiedInCloud,
   updateClipFieldsInCloud,
   deleteClipFromCloud,
+  deleteAllClipsInCloud,
   handleFirestoreError,
   OperationType,
 } from './firebase';
@@ -35,19 +36,23 @@ import {
 const STORAGE_CLIPS_KEY = 'tiktok_cliperos_clips_v1';
 const STORAGE_RAW_KEY = 'tiktok_cliperos_raw_v1';
 const STORAGE_SEQ_INDEX_KEY = 'tiktok_cliperos_seq_index_v1';
+const STORAGE_INITIALIZED_KEY = 'tiktok_cliperos_initialized_v1';
 
 function ClipCopyWorkspace() {
   const [clips, setClips] = useState<ClipItem[]>(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_CLIPS_KEY);
-      if (saved) {
+      if (saved !== null) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       }
+      if (window.localStorage.getItem(STORAGE_INITIALIZED_KEY) === 'true') {
+        return [];
+      }
     } catch {
-      // Fallback to default clips
+      // Fallback to default clips only on very first uninitialized load
     }
     return DEFAULT_CLIPS;
   });
@@ -55,11 +60,11 @@ function ClipCopyWorkspace() {
   const [rawText, setRawText] = useState<string>(() => {
     try {
       const savedRaw = window.localStorage.getItem(STORAGE_RAW_KEY);
-      if (savedRaw) return savedRaw;
+      if (savedRaw !== null) return savedRaw;
     } catch {
       // ignore
     }
-    return JSON.stringify(DEFAULT_CLIPS, null, 2);
+    return '';
   });
 
   const [sequentialIndex, setSequentialIndex] = useState<number>(() => {
@@ -121,18 +126,12 @@ function ClipCopyWorkspace() {
 
     const unsub = onSnapshot(
       clipsQuery,
-      async (snapshot) => {
+      (snapshot) => {
         if (snapshot.empty) {
-          if (clips.length > 0) {
-            setIsSyncingCloud(true);
-            try {
-              await syncClipsBatchToCloud(clips, currentUser.uid, false);
-            } catch (err) {
-              setAsyncFirestoreError(err instanceof Error ? err : new Error(String(err)));
-            } finally {
-              setIsSyncingCloud(false);
-            }
-          }
+          // When all clips are deleted in Firestore, keep the list empty! Never re-upload deleted clips.
+          setClips([]);
+          setRawText('');
+          window.localStorage.setItem(STORAGE_INITIALIZED_KEY, 'true');
           return;
         }
 
@@ -158,6 +157,7 @@ function ClipCopyWorkspace() {
           return a.title.localeCompare(b.title);
         });
 
+        window.localStorage.setItem(STORAGE_INITIALIZED_KEY, 'true');
         setClips(cloudClips);
         setRawText(JSON.stringify(cloudClips, null, 2));
       },
@@ -175,9 +175,10 @@ function ClipCopyWorkspace() {
     return () => unsub();
   }, [isAuthReady, currentUser]);
 
-  // Persist clips to localStorage automatically whenever updated
+  // Persist clips to localStorage automatically whenever updated (including empty array [])
   useEffect(() => {
     try {
+      window.localStorage.setItem(STORAGE_INITIALIZED_KEY, 'true');
       window.localStorage.setItem(STORAGE_CLIPS_KEY, JSON.stringify(clips));
     } catch {
       // ignore storage quota errors
@@ -261,12 +262,36 @@ function ClipCopyWorkspace() {
   };
 
   const handleDeleteClip = async (clipId: string) => {
-    setClips((prev) => prev.filter((c) => c.id !== clipId));
+    setClips((prev) => {
+      const updated = prev.filter((c) => c.id !== clipId);
+      setRawText(updated.length > 0 ? JSON.stringify(updated, null, 2) : '');
+      return updated;
+    });
     if (currentUser && isAuthorizedUserEmail(currentUser.email)) {
       try {
         await deleteClipFromCloud(clipId);
       } catch (err) {
         setAsyncFirestoreError(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  };
+
+  const handleClearAllClips = async () => {
+    setClips([]);
+    setRawText('');
+    setSequentialIndex(0);
+    window.localStorage.setItem(STORAGE_INITIALIZED_KEY, 'true');
+    window.localStorage.setItem(STORAGE_CLIPS_KEY, '[]');
+    window.localStorage.setItem(STORAGE_RAW_KEY, '');
+
+    if (currentUser && isAuthorizedUserEmail(currentUser.email)) {
+      setIsSyncingCloud(true);
+      try {
+        await deleteAllClipsInCloud(currentUser.uid);
+      } catch (err) {
+        setAsyncFirestoreError(err instanceof Error ? err : new Error(String(err)));
+      } finally {
+        setIsSyncingCloud(false);
       }
     }
   };
@@ -515,6 +540,7 @@ function ClipCopyWorkspace() {
           onRawTextChange={setRawText}
           onReplaceClips={handleReplaceClips}
           onAppendClips={handleAppendClips}
+          onClearAllClips={handleClearAllClips}
           currentClips={clips}
         />
 
@@ -528,7 +554,7 @@ function ClipCopyWorkspace() {
 
         {/* BARRA DE CONTROL Y FILTROS DE LA LISTA COMPLETA DE ABAJO */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pt-2 border-t border-white/10">
-          <div className="flex items-center gap-2 text-xs text-zinc-400 tabular-nums">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400 tabular-nums">
             <span className="font-semibold text-zinc-100">
               Todos los clips ({filteredClips.length})
             </span>
@@ -536,6 +562,18 @@ function ClipCopyWorkspace() {
             <span>
               {totalCopiedCount} de {clips.length} copiados
             </span>
+            {clips.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={handleClearAllClips}
+                  className="text-xs font-semibold text-[#fe2c55] hover:underline cursor-pointer"
+                >
+                  🗑️ Eliminar todo
+                </button>
+              </>
+            )}
           </div>
 
           {/* Controles segmentados interactivos */}

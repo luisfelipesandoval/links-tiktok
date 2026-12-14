@@ -242,9 +242,13 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
       </section>
 
       <!-- Barra de resumen de toda la lista de abajo -->
-      <div class="flex items-center justify-between gap-2 mb-4 pt-2 border-t border-white/10 text-xs text-zinc-400">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pt-2 border-t border-white/10 text-xs text-zinc-400">
         <div class="flex items-center gap-2 tabular-nums">
           <span id="clipsCounter" class="font-semibold text-zinc-200">Todos los clips</span>
+          <span>·</span>
+          <button id="deleteAllToolbarBtn" type="button" class="text-xs font-semibold text-[#fe2c55] hover:underline cursor-pointer">
+            🗑️ Eliminar todo
+          </button>
         </div>
         <span id="totalCopiedCounter" class="tabular-nums text-zinc-400">0 copiados hoy</span>
       </div>
@@ -257,7 +261,7 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
     import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
-    import { getFirestore, collection, doc, query, where, onSnapshot, writeBatch, getDocs, serverTimestamp, updateDoc } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js';
+    import { getFirestore, collection, doc, query, where, onSnapshot, writeBatch, getDocs, serverTimestamp, updateDoc, deleteDoc } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js';
 
     const AUTHORIZED_EMAIL = '${AUTHORIZED_EMAIL}';
     const FIREBASE_CONFIG = ${serializedFirebaseConfig};
@@ -269,6 +273,7 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
     const STORAGE_KEY = 'tiktok_cliperos_clips_v1';
     const STORAGE_RAW_KEY = 'tiktok_cliperos_raw_v1';
     const STORAGE_SEQ_KEY = 'tiktok_cliperos_seq_index_v1';
+    const STORAGE_INIT_KEY = 'tiktok_cliperos_initialized_v1';
     const DEFAULT_CLIPS = ${serializedClips};
     const DEFAULT_HASHTAGS = ['#clips', '#tiktok', '#viral', '#fyp', '#parati'];
 
@@ -434,6 +439,7 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
 
     function saveClipsLocal() {
       try {
+        localStorage.setItem(STORAGE_INIT_KEY, 'true');
         localStorage.setItem(STORAGE_KEY, JSON.stringify(clips));
       } catch (e) {}
     }
@@ -443,6 +449,20 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
       try {
         localStorage.setItem(STORAGE_SEQ_KEY, String(seqIndex));
       } catch (e) {}
+    }
+
+    async function deleteAllClipsInFirestore() {
+      if (!currentUser) return;
+      try {
+        const q = query(collection(db, 'clips'), where('ownerId', '==', currentUser.uid));
+        const snap = await getDocs(q);
+        if (snap.empty) return;
+        const batch = writeBatch(db);
+        snap.forEach(d => batch.delete(d.ref));
+        await batch.commit();
+      } catch (err) {
+        console.error('Error eliminando clips de Firebase:', err);
+      }
     }
 
     async function syncClipsToFirestore(newClips, replaceExisting = true) {
@@ -477,12 +497,16 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
     function loadClipsLocal() {
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved) {
+        if (saved !== null) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             clips = parsed;
             return;
           }
+        }
+        if (localStorage.getItem(STORAGE_INIT_KEY) === 'true') {
+          clips = [];
+          return;
         }
       } catch (e) {}
       clips = DEFAULT_CLIPS;
@@ -514,6 +538,10 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
       renderSequentialBox();
       const grid = document.getElementById('clipsGrid');
       const counter = document.getElementById('clipsCounter');
+      const delAllBtn = document.getElementById('deleteAllToolbarBtn');
+      if (delAllBtn) {
+        delAllBtn.classList.toggle('hidden', clips.length === 0);
+      }
       const q = searchQuery.trim().toLowerCase();
       const filtered = !q ? clips : clips.filter(c =>
         c.number.toLowerCase().includes(q) ||
@@ -527,7 +555,7 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
       grid.innerHTML = '';
 
       if (filtered.length === 0) {
-        grid.innerHTML = '<div class="col-span-full bg-[#1a1a24] border border-white/10 rounded-2xl p-8 text-center"><p class="text-base font-semibold text-white mb-1">No se encontraron clips</p><p class="text-xs text-zinc-400">Prueba con otro número o palabra clave.</p></div>';
+        grid.innerHTML = '<div class="col-span-full bg-[#1a1a24] border border-white/10 rounded-2xl p-8 text-center"><p class="text-base font-semibold text-white mb-1">No hay clips cargados</p><p class="text-xs text-zinc-400">Abre "📥 Cargar / Pegar Descripciones" para pegar tu nueva lista.</p></div>';
         return;
       }
 
@@ -538,8 +566,13 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
         card.innerHTML = \`
           <div>
             <div class="flex items-start justify-between gap-2 mb-2.5">
-              <h2 class="text-base sm:text-lg font-bold text-white leading-snug"></h2>
-              <span class="font-mono text-xs text-[#25f4ee] shrink-0 tabular-nums">#\${clip.number}</span>
+              <div class="min-w-0">
+                <span class="font-mono text-xs text-[#25f4ee] shrink-0 tabular-nums">Clip #\${clip.number}</span>
+                <h2 class="text-base sm:text-lg font-bold text-white leading-snug mt-0.5"></h2>
+              </div>
+              <button type="button" class="del-clip-btn min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-[#fe2c55] hover:bg-[#fe2c55]/10 transition-colors cursor-pointer" aria-label="Eliminar clip">
+                🗑️
+              </button>
             </div>
             <div class="bg-[#0f0f12] border border-white/10 rounded-xl p-3.5 mb-2">
               <p class="text-sm text-zinc-200 whitespace-pre-line leading-relaxed select-all desc-text"></p>
@@ -556,6 +589,15 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
         card.querySelector('h2').textContent = clip.title;
         card.querySelector('.desc-text').textContent = clip.description;
         card.querySelector('.tags-text').textContent = (clip.hashtags || []).join(' ');
+
+        card.querySelector('.del-clip-btn').addEventListener('click', async () => {
+          clips = clips.filter(c => c.id !== clip.id);
+          saveClipsLocal();
+          renderClips();
+          if (currentUser && clip.id) {
+            try { await deleteDoc(doc(db, 'clips', clip.id)); } catch (e) {}
+          }
+        });
 
         const btn = card.querySelector('.copy-btn');
         const label = card.querySelector('.btn-label');
@@ -591,7 +633,7 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
     loadClipsLocal();
     const rawTextarea = document.getElementById('rawTextarea');
     const savedRaw = localStorage.getItem(STORAGE_RAW_KEY);
-    rawTextarea.value = savedRaw || JSON.stringify(clips, null, 2);
+    rawTextarea.value = savedRaw !== null ? savedRaw : '';
 
     document.getElementById('seqPrevBtn').addEventListener('click', () => {
       if (!clips.length) return;
@@ -653,9 +695,11 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
         errorBox.classList.add('hidden');
 
         const q = query(collection(db, 'clips'), where('ownerId', '==', user.uid));
-        unsubscribeSnapshot = onSnapshot(q, async (snapshot) => {
-          if (snapshot.empty && clips.length > 0) {
-            await syncClipsToFirestore(clips, false);
+        unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+          if (snapshot.empty) {
+            clips = [];
+            saveClipsLocal();
+            renderClips();
             return;
           }
           const cloudClips = [];
@@ -671,11 +715,9 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
             });
           });
           cloudClips.sort((a, b) => Number(a.number) - Number(b.number));
-          if (cloudClips.length > 0) {
-            clips = cloudClips;
-            saveClipsLocal();
-            renderClips();
-          }
+          clips = cloudClips;
+          saveClipsLocal();
+          renderClips();
         });
       } else {
         currentUser = null;
@@ -711,6 +753,19 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
     document.getElementById('toggleDrawerBtnDesktop').addEventListener('click', togglePanel);
     document.getElementById('toggleDrawerBtnMobile').addEventListener('click', togglePanel);
 
+    const handleClearEverything = async () => {
+      clips = [];
+      saveSeqIndex(0);
+      rawTextarea.value = '';
+      localStorage.setItem(STORAGE_RAW_KEY, '');
+      saveClipsLocal();
+      renderClips();
+      if (currentUser) await deleteAllClipsInFirestore();
+    };
+
+    document.getElementById('clearAllBtn').addEventListener('click', handleClearEverything);
+    document.getElementById('deleteAllToolbarBtn').addEventListener('click', handleClearEverything);
+
     document.getElementById('replaceClipsBtn').addEventListener('click', async () => {
       const parsed = parseClipsInput(rawTextarea.value);
       if (parsed.length > 0) {
@@ -719,6 +774,9 @@ export function generateStandaloneHtml(clips: ClipItem[]): string {
         saveClipsLocal();
         renderClips();
         if (currentUser) await syncClipsToFirestore(parsed, true);
+        document.getElementById('pastePanel').classList.add('hidden');
+      } else {
+        await handleClearEverything();
         document.getElementById('pastePanel').classList.add('hidden');
       }
     });
